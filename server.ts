@@ -1,7 +1,6 @@
 import express from 'express';
 import path from 'path';
 import fs from 'fs';
-import { createServer as createViteServer } from 'vite';
 import multer from 'multer';
 import dotenv from 'dotenv';
 import crypto from 'crypto';
@@ -501,6 +500,7 @@ app.get('/api/files/view/:filename', (req, res) => {
 // Vite server integrations
 if (process.env.NODE_ENV !== 'production') {
   async function startServer() {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',

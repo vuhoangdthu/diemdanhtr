@@ -206,8 +206,19 @@ export default function App() {
           setConfigPanelMessage(null);
         }, 1500);
       } else {
-        const errData = await res.json();
-        throw new Error(errData.error || 'Lỗi không rõ khi lưu cấu hình');
+        let errMsg = 'Lỗi không rõ khi lưu cấu hình';
+        try {
+          const errData = await res.json();
+          errMsg = errData.error || errMsg;
+        } catch (jsonErr) {
+          try {
+            const textErr = await res.text();
+            if (textErr && textErr.trim() && textErr.length < 200) {
+              errMsg = textErr;
+            }
+          } catch (textErr) {}
+        }
+        throw new Error(errMsg);
       }
     } catch (err: any) {
       setConfigPanelMessage({ type: 'error', text: err.message || 'Lỗi khi lưu cấu hình' });
