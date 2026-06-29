@@ -70,11 +70,27 @@ const getStorageConfig = (): StorageConfig => {
 
   if (saJsonStr) {
     try {
-      const saParsed = JSON.parse(saJsonStr);
+      let cleanedJson = saJsonStr.trim();
+      // If wrapped in literal double quotes, unwrap them
+      if (cleanedJson.startsWith('"') && cleanedJson.endsWith('"')) {
+        cleanedJson = cleanedJson.slice(1, -1);
+      }
+      
+      // Attempt JSON parse
+      const saParsed = JSON.parse(cleanedJson);
       if (saParsed.client_email) saEmail = saParsed.client_email;
       if (saParsed.private_key) saKey = saParsed.private_key;
-    } catch (e) {
-      console.error('Lỗi phân tích cú pháp GOOGLE_SERVICE_ACCOUNT_JSON:', e);
+    } catch (e: any) {
+      console.error('Lỗi phân tích cú pháp GOOGLE_SERVICE_ACCOUNT_JSON:', e.message);
+      // Fallback: if it has escaped quotes and backslashes, unescape it
+      try {
+        const unescaped = saJsonStr.replace(/\\n/g, '\n').replace(/\\"/g, '"');
+        const saParsed = JSON.parse(unescaped);
+        if (saParsed.client_email) saEmail = saParsed.client_email;
+        if (saParsed.private_key) saKey = saParsed.private_key;
+      } catch (innerErr: any) {
+        console.error('Lỗi phân tích cú pháp fallback JSON:', innerErr.message);
+      }
     }
   }
 
