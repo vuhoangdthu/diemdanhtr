@@ -492,10 +492,10 @@ export default function App() {
               </div>
               <div>
                 <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl" id="app-title">
-                  Hệ thống Điểm danh &amp; Minh chứng
+                  Nhật ký
                 </h1>
                 <p className="mt-0.5 text-sm text-slate-500" id="app-subtitle">
-                  Tự động lưu trữ và đồng bộ minh chứng chạy ngầm bảo mật
+                  Tự động lưu trữ và đồng bộ thông tin
                 </p>
               </div>
             </div>
@@ -783,7 +783,7 @@ export default function App() {
                   <div className="rounded-lg bg-teal-50 p-1.5 text-teal-600">
                     <Plus className="h-5 w-5" />
                   </div>
-                  <h2 className="text-lg font-bold text-slate-900">Điểm Danh Cá Nhân &amp; Bạn Đồng Hành</h2>
+                  <h2 className="text-lg font-bold text-slate-900">Ghi nhật ký</h2>
                 </div>
               </div>
 
@@ -791,7 +791,7 @@ export default function App() {
                 {/* Event Name */}
                 <div>
                   <label htmlFor="title" className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
-                    Tên Sự Kiện / Lớp Học / Buổi Họp
+                    Tên hoạt động
                   </label>
                   <input
                     type="text"

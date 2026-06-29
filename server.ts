@@ -10,7 +10,7 @@ import os from 'os';
 dotenv.config();
 
 const app = express();
-const PORT = 3000;
+const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
@@ -113,8 +113,29 @@ const getGoogleAccessToken = async (config: StorageConfig): Promise<string> => {
 
   return new Promise((resolve, reject) => {
     try {
-      // Format private key correctly (replace escaped \n if any)
-      const formattedPrivateKey = privateKey.replace(/\\n/g, '\n');
+      // Format private key correctly (handling various copy-paste anomalies)
+      let formattedPrivateKey = privateKey.trim();
+      
+      // Remove wrapping quotes if pasted with quotes
+      if (formattedPrivateKey.startsWith('"') && formattedPrivateKey.endsWith('"')) {
+        formattedPrivateKey = formattedPrivateKey.slice(1, -1);
+      }
+      if (formattedPrivateKey.startsWith("'") && formattedPrivateKey.endsWith("'")) {
+        formattedPrivateKey = formattedPrivateKey.slice(1, -1);
+      }
+
+      // Replace literal escaped \n with actual newlines
+      formattedPrivateKey = formattedPrivateKey.replace(/\\n/g, '\n');
+
+      // Ensure standard PEM headers exist
+      if (!formattedPrivateKey.includes('-----BEGIN PRIVATE KEY-----')) {
+        const cleanKey = formattedPrivateKey
+          .replace('-----END PRIVATE KEY-----', '')
+          .replace(/[\s\r\n]/g, ''); // strip spaces and newlines to format cleanly
+        formattedPrivateKey = `-----BEGIN PRIVATE KEY-----\n${cleanKey}\n-----END PRIVATE KEY-----`;
+      } else if (!formattedPrivateKey.includes('-----END PRIVATE KEY-----')) {
+        formattedPrivateKey = `${formattedPrivateKey.trim()}\n-----END PRIVATE KEY-----`;
+      }
 
       const header = {
         alg: 'RS256',
@@ -498,7 +519,10 @@ app.get('/api/files/view/:filename', (req, res) => {
 });
 
 // Vite server integrations
-if (process.env.NODE_ENV !== 'production') {
+const distPath = path.join(process.cwd(), 'dist');
+const hasBuiltAssets = fs.existsSync(path.join(distPath, 'index.html'));
+
+if (process.env.NODE_ENV !== 'production' && !hasBuiltAssets) {
   async function startServer() {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -513,9 +537,8 @@ if (process.env.NODE_ENV !== 'production') {
   startServer();
 } else if (!IS_VERCEL) {
   // Production server (like Google Cloud Run) - NOT Vercel
-  const distPath = path.join(process.cwd(), 'dist');
   app.use(express.static(distPath));
-  app.get('*all', (req, res) => {
+  app.get('*', (req, res) => {
     res.sendFile(path.join(distPath, 'index.html'));
   });
   app.listen(PORT, '0.0.0.0', () => {

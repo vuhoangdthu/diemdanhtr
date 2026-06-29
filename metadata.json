@@ -1,5 +1,5 @@
 {
-  "name": "Điểm danh & Minh chứng Google Drive",
+  "name": "Nhật ký hoạt động",
   "description": "Ứng dụng điểm danh, quản lý sự kiện và lưu trữ ảnh minh chứng trực tiếp lên tài khoản Google Drive cá nhân, hỗ trợ tổng hợp báo cáo theo ngày, tuần và tháng.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
