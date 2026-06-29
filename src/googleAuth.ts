@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, signInWithPopup, GoogleAuthProvider, onAuthStateChanged, User } from 'firebase/auth';
+import { getAuth, signInWithPopup, GoogleAuthProvider, onAuthStateChanged, User, signInWithCredential } from 'firebase/auth';
 import firebaseConfig from '../firebase-applet-config.json';
 import { AttendanceDatabase, ProofFile } from './types';
 
@@ -41,7 +41,64 @@ export const initAuth = (
 };
 
 // Sign in with Google Popup
-export const googleSignIn = async (): Promise<{ user: User; accessToken: string } | null> => {
+export const googleSignIn = async (): Promise<{ user: User; accessToken: string; idToken?: string } | null> => {
+  const isIframe = typeof window !== 'undefined' && window.self !== window.top;
+
+  if (isIframe) {
+    return new Promise((resolve, reject) => {
+      // Build same URL with auth_trigger flag
+      const url = new URL(window.location.href);
+      url.searchParams.set('auth_trigger', 'true');
+
+      const popup = window.open(
+        url.toString(),
+        'GoogleAuthBridge',
+        'width=550,height=650,status=no,resizable=yes,scrollbars=yes,centerscreen=yes'
+      );
+
+      if (!popup) {
+        reject(
+          new Error(
+            'Trình duyệt đã chặn cửa sổ Popup. Vui lòng cấp quyền mở popup cho trang này, hoặc nhấn mở ứng dụng ở "Tab mới" để đăng nhập bình thường.'
+          )
+        );
+        return;
+      }
+
+      const messageListener = async (event: MessageEvent) => {
+        if (event.data && event.data.type === 'AUTH_SUCCESS') {
+          window.removeEventListener('message', messageListener);
+          clearInterval(checkClosedInterval);
+
+          try {
+            const { idToken, accessToken } = event.data;
+            const credential = GoogleAuthProvider.credential(idToken, accessToken);
+            const result = await signInWithCredential(auth, credential);
+            cachedAccessToken = accessToken;
+            resolve({ user: result.user, accessToken, idToken });
+          } catch (err: any) {
+            console.error('Lỗi thiết lập credentials trong iframe:', err);
+            reject(err);
+          }
+        } else if (event.data && event.data.type === 'AUTH_FAILURE') {
+          window.removeEventListener('message', messageListener);
+          clearInterval(checkClosedInterval);
+          reject(new Error(event.data.error || 'Lỗi cầu nối đăng nhập Google'));
+        }
+      };
+
+      window.addEventListener('message', messageListener);
+
+      const checkClosedInterval = setInterval(() => {
+        if (popup.closed) {
+          clearInterval(checkClosedInterval);
+          window.removeEventListener('message', messageListener);
+          reject(new Error('Cửa sổ đăng nhập đã bị đóng trước khi hoàn tất.'));
+        }
+      }, 1000);
+    });
+  }
+
   try {
     isSigningIn = true;
     const result = await signInWithPopup(auth, provider);
@@ -51,7 +108,8 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
     }
 
     cachedAccessToken = credential.accessToken;
-    return { user: result.user, accessToken: cachedAccessToken };
+    const idToken = credential.idToken || undefined;
+    return { user: result.user, accessToken: cachedAccessToken, idToken };
   } catch (error: any) {
     console.error('Lỗi đăng nhập:', error);
     throw error;

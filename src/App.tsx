@@ -61,6 +61,56 @@ export default function App() {
 
   const isIframe = typeof window !== 'undefined' && window.self !== window.top;
 
+  // Google Auth Bridge Popup States
+  const [isAuthTrigger, setIsAuthTrigger] = useState(false);
+  const [authBridgeStatus, setAuthBridgeStatus] = useState<'idle' | 'processing' | 'success' | 'error'>('idle');
+  const [authBridgeError, setAuthBridgeError] = useState('');
+
+  // Handle Auth Bridge Flow when opened as top-level popup from iframe
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('auth_trigger') === 'true') {
+      setIsAuthTrigger(true);
+      setAuthBridgeStatus('processing');
+      
+      const runBridgeAuth = async () => {
+        try {
+          const res = await googleSignIn();
+          if (res) {
+            setAuthBridgeStatus('success');
+            if (window.opener) {
+              window.opener.postMessage({
+                type: 'AUTH_SUCCESS',
+                idToken: res.idToken,
+                accessToken: res.accessToken
+              }, '*');
+              
+              setTimeout(() => {
+                window.close();
+              }, 1500);
+            } else {
+              throw new Error('Không tìm thấy cửa sổ gốc để phản hồi.');
+            }
+          } else {
+            throw new Error('Đăng nhập không trả về kết quả.');
+          }
+        } catch (err: any) {
+          console.error('Bridge auth failed:', err);
+          setAuthBridgeStatus('error');
+          setAuthBridgeError(err.message || String(err));
+          if (window.opener) {
+            window.opener.postMessage({
+              type: 'AUTH_FAILURE',
+              error: err.message || String(err)
+            }, '*');
+          }
+        }
+      };
+
+      runBridgeAuth();
+    }
+  }, []);
+
   // App core database
   const [events, setEvents] = useState<AttendanceEvent[]>([]);
 
@@ -474,6 +524,61 @@ export default function App() {
       e.attendees.some(a => a.name.toLowerCase().includes(searchLower));
     return matchesSearch;
   });
+
+  if (isAuthTrigger) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6 font-sans">
+        <div className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-8 shadow-xl text-center space-y-6">
+          <div className="flex justify-center">
+            {authBridgeStatus === 'processing' ? (
+              <div className="relative flex items-center justify-center">
+                <div className="h-16 w-16 animate-spin rounded-full border-4 border-teal-500 border-t-transparent"></div>
+                <div className="absolute font-bold text-xs text-teal-600 font-mono">GO</div>
+              </div>
+            ) : authBridgeStatus === 'success' ? (
+              <div className="h-16 w-16 rounded-full bg-emerald-50 text-emerald-500 flex items-center justify-center border border-emerald-200">
+                <svg className="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                </svg>
+              </div>
+            ) : (
+              <div className="h-16 w-16 rounded-full bg-rose-50 text-rose-500 flex items-center justify-center border border-rose-200">
+                <svg className="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <h2 className="text-lg font-extrabold text-slate-800">
+              {authBridgeStatus === 'processing' && 'Đang kết nối tài khoản Google...'}
+              {authBridgeStatus === 'success' && 'Đăng nhập thành công!'}
+              {authBridgeStatus === 'error' && 'Kết nối thất bại'}
+            </h2>
+            <p className="text-xs text-slate-500 leading-relaxed">
+              {authBridgeStatus === 'processing' && 'Vui lòng hoàn tất quá trình chọn tài khoản trong cửa sổ popup của Google để đồng bộ dữ liệu.'}
+              {authBridgeStatus === 'success' && 'Cửa sổ cầu nối này sẽ tự động đóng sau giây lát và chuyển dữ liệu đồng bộ về ứng dụng chính.'}
+              {authBridgeStatus === 'error' && (authBridgeError || 'Có lỗi xảy ra trong quá trình xác thực.')}
+            </p>
+          </div>
+
+          {authBridgeStatus === 'error' && (
+            <button
+              onClick={() => window.close()}
+              className="w-full rounded-xl bg-slate-800 py-2.5 text-xs font-bold text-white transition-all hover:bg-slate-700 shadow-sm"
+            >
+              Đóng cửa sổ này
+            </button>
+          )}
+
+          <div className="pt-2 border-t border-slate-100 text-[10px] text-slate-400 font-semibold font-mono">
+            GOOGLE SIGN-IN BRIDGE • CHUYÊN CẦN MINH CHỨNG
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 font-sans text-slate-800 antialiased" id="main-container">
