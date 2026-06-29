@@ -5,6 +5,7 @@ import { createServer as createViteServer } from 'vite';
 import multer from 'multer';
 import dotenv from 'dotenv';
 import crypto from 'crypto';
+import os from 'os';
 
 // Load environment variables
 dotenv.config();
@@ -15,8 +16,9 @@ const PORT = 3000;
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
-// Storage folders
-const DATA_DIR = path.join(process.cwd(), 'data');
+// Storage folders - Use /tmp on Vercel because of read-only filesystem
+const IS_VERCEL = process.env.VERCEL === '1' || !!process.env.NOW_REGION;
+const DATA_DIR = IS_VERCEL ? path.join(os.tmpdir(), 'data') : path.join(process.cwd(), 'data');
 const PROOF_IMAGES_DIR = path.join(DATA_DIR, 'proof_images');
 const CONFIG_FILE = path.join(DATA_DIR, 'storage_config.json');
 const DATABASE_FILE = path.join(DATA_DIR, 'diemdanh_database.json');
@@ -481,24 +483,28 @@ app.get('/api/files/view/:filename', (req, res) => {
 });
 
 // Vite server integrations
-async function startServer() {
-  if (process.env.NODE_ENV !== 'production') {
+if (process.env.NODE_ENV !== 'production') {
+  async function startServer() {
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
-  } else {
-    const distPath = path.join(process.cwd(), 'dist');
-    app.use(express.static(distPath));
-    app.get('*all', (req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+    app.listen(PORT, '0.0.0.0', () => {
+      console.log(`Server is running in development mode at http://localhost:${PORT}`);
     });
   }
-
+  startServer();
+} else if (!IS_VERCEL) {
+  // Production server (like Google Cloud Run) - NOT Vercel
+  const distPath = path.join(process.cwd(), 'dist');
+  app.use(express.static(distPath));
+  app.get('*all', (req, res) => {
+    res.sendFile(path.join(distPath, 'index.html'));
+  });
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server is running at http://localhost:${PORT}`);
   });
 }
 
-startServer();
+export default app;
