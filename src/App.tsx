@@ -77,7 +77,6 @@ export default function App() {
   const [formNotes, setFormNotes] = useState<string>('');
   const [bulkAttendeesInput, setBulkAttendeesInput] = useState<string>('');
   const [formAttendees, setFormAttendees] = useState<Attendee[]>([]);
-  const [personalStatus, setPersonalStatus] = useState<AttendanceStatus>('present');
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [filePreviews, setFilePreviews] = useState<{ name: string; url: string }[]>([]);
 
@@ -348,7 +347,7 @@ export default function App() {
       // Build personal attendee
       const personalAttendee: Attendee = {
         name: user?.displayName || 'Tôi (Cá nhân)',
-        status: personalStatus,
+        status: 'present',
         isCompanion: false
       };
 
@@ -688,48 +687,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Trạng thái điểm danh cá nhân (Của tôi) */}
-                <div className="rounded-xl border border-teal-200/60 bg-teal-50/25 p-4" id="personal-attendance-selector">
-                  <label className="block text-xs font-bold text-teal-800 uppercase tracking-wider mb-2">
-                    Trạng thái điểm danh của bạn (Tôi)
-                  </label>
-                  <div className="grid grid-cols-3 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setPersonalStatus('present')}
-                      className={`rounded-xl py-2 text-xs font-bold transition-all border ${
-                        personalStatus === 'present'
-                          ? 'bg-emerald-500 text-white border-emerald-500 shadow-xs'
-                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                      }`}
-                    >
-                      Có mặt
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPersonalStatus('late')}
-                      className={`rounded-xl py-2 text-xs font-bold transition-all border ${
-                        personalStatus === 'late'
-                          ? 'bg-amber-500 text-white border-amber-500 shadow-xs'
-                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                      }`}
-                    >
-                      Đi muộn
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPersonalStatus('absent')}
-                      className={`rounded-xl py-2 text-xs font-bold transition-all border ${
-                        personalStatus === 'absent'
-                          ? 'bg-rose-500 text-white border-rose-500 shadow-xs'
-                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                      }`}
-                    >
-                      Vắng mặt
-                    </button>
-                  </div>
-                </div>
-
                 {/* Companion Importer */}
                 <div className="rounded-xl border border-slate-100 bg-slate-50/50 p-4">
                   <label htmlFor="bulk" className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
@@ -788,58 +745,17 @@ export default function App() {
                     <div className="max-h-56 overflow-y-auto rounded-xl border border-slate-200 bg-white divide-y divide-slate-100" id="attendees-form-list">
                       {formAttendees.map((att, index) => (
                         <div key={index} className="flex items-center justify-between p-2.5 px-3 hover:bg-slate-50/50">
-                          <span className="text-xs font-semibold text-slate-800 truncate max-w-[140px]" title={att.name}>
+                          <span className="text-xs font-semibold text-slate-800 truncate" title={att.name}>
                             {att.name}
                           </span>
-                          <div className="flex items-center gap-1">
-                            {/* Toggle buttons for status */}
-                            <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50">
-                              <button
-                                type="button"
-                                onClick={() => handleUpdateAttendeeStatus(index, 'present')}
-                                className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition-all ${
-                                  att.status === 'present'
-                                    ? 'bg-emerald-500 text-white shadow-sm'
-                                    : 'text-slate-500 hover:text-slate-800'
-                                }`}
-                                title="Có mặt"
-                              >
-                                Mặt
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleUpdateAttendeeStatus(index, 'late')}
-                                className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition-all ${
-                                  att.status === 'late'
-                                    ? 'bg-amber-500 text-white shadow-sm'
-                                    : 'text-slate-500 hover:text-slate-800'
-                                }`}
-                                title="Đi muộn"
-                              >
-                                Muộn
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleUpdateAttendeeStatus(index, 'absent')}
-                                className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition-all ${
-                                  att.status === 'absent'
-                                    ? 'bg-rose-500 text-white shadow-sm'
-                                    : 'text-slate-500 hover:text-slate-800'
-                                }`}
-                                title="Vắng mặt"
-                              >
-                                Vắng
-                              </button>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveAttendee(index)}
-                              className="p-1 text-slate-300 hover:text-rose-500 transition-colors"
-                              title="Xóa đối tượng"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveAttendee(index)}
+                            className="p-1.5 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-all"
+                            title="Xóa người tham gia"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
                         </div>
                       ))}
                     </div>
@@ -972,7 +888,7 @@ export default function App() {
                 {/* 1. Header Filter & Report Tab Controls */}
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 pb-4">
                   <div>
-                    <h3 className="text-sm font-bold text-slate-900">Thống Kê Chuyên Cần Cá Nhân</h3>
+                    <h3 className="text-sm font-bold text-slate-900">Thống Kê Hoạt Động Cá Nhân</h3>
                     <p className="text-xs text-slate-500 mt-0.5">{getReportRangeText()}</p>
                   </div>
 
@@ -1022,38 +938,41 @@ export default function App() {
                     <span className="text-2xl font-extrabold text-slate-900 font-mono">{reportMetrics.totalEvents}</span>
                   </div>
                   <div className="rounded-xl border border-slate-100 bg-slate-50/50 p-3.5 text-center">
-                    <span className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">Cá Nhân Đạt</span>
-                    <span className="text-2xl font-extrabold text-teal-600 font-mono">{reportMetrics.presentRate}%</span>
+                    <span className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">Thời Lượng</span>
+                    <span className="text-2xl font-extrabold text-teal-600 font-mono">
+                      {(() => {
+                        const mins = reportMetrics.totalDurationMinutes;
+                        if (mins <= 0) return '0p';
+                        if (mins < 60) return `${mins}p`;
+                        const hrs = Math.floor(mins / 60);
+                        const rMins = mins % 60;
+                        return rMins > 0 ? `${hrs}g${rMins}` : `${hrs}g`;
+                      })()}
+                    </span>
                   </div>
                   <div className="rounded-xl border border-slate-100 bg-slate-50/50 p-3.5 text-center">
-                    <span className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">Số Lần Muộn</span>
-                    <span className="text-2xl font-extrabold text-amber-500 font-mono">{reportMetrics.lateCount}</span>
+                    <span className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">Bạn Đồng Hành</span>
+                    <span className="text-2xl font-extrabold text-amber-500 font-mono">{reportMetrics.totalCompanionsCount}</span>
                   </div>
                   <div className="rounded-xl border border-slate-100 bg-slate-50/50 p-3.5 text-center">
-                    <span className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">Số Lần Vắng</span>
-                    <span className="text-2xl font-extrabold text-rose-500 font-mono">{reportMetrics.absentCount}</span>
+                    <span className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">TB / Buổi</span>
+                    <span className="text-2xl font-extrabold text-slate-700 font-mono">
+                      {reportMetrics.totalEvents > 0 
+                        ? `${Math.round(reportMetrics.totalDurationMinutes / reportMetrics.totalEvents)}p`
+                        : '0p'
+                      }
+                    </span>
                   </div>
                 </div>
 
                 {/* 3. Visual Attendance Attendance Level Progress bar */}
-                <div className="rounded-xl border border-slate-100 p-4 bg-slate-50/50">
-                  <div className="flex items-center justify-between text-xs mb-1.5">
-                    <span className="font-bold text-slate-700">Tỷ lệ chuyên cần cá nhân của bạn</span>
-                    <span className="font-mono font-extrabold text-teal-600">{reportMetrics.presentRate}%</span>
+                <div className="rounded-xl border border-teal-100/75 p-4 bg-gradient-to-r from-teal-500/[0.03] to-emerald-500/[0.03] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div>
+                    <span className="block text-xs font-bold text-teal-900 uppercase tracking-wide">Nhật ký rèn luyện cá nhân</span>
+                    <p className="text-[11px] text-slate-500 mt-0.5">Tất cả hoạt động đều được lưu trữ làm minh chứng chuyên cần của riêng bạn.</p>
                   </div>
-                  <div className="relative h-2.5 w-full bg-slate-200 rounded-full overflow-hidden">
-                    <div
-                      className="absolute top-0 bottom-0 left-0 bg-teal-500 rounded-full transition-all duration-500"
-                      style={{ width: `${reportMetrics.presentRate}%` }}
-                    ></div>
-                  </div>
-                  <div className="flex items-center justify-between text-[10px] text-slate-400 mt-2 font-semibold">
-                    <span>Tổng số sự kiện tham gia: {reportMetrics.totalEvents}</span>
-                    <span className="flex items-center gap-2">
-                      <span className="flex items-center gap-0.5"><span className="h-1.5 w-1.5 rounded-full bg-teal-500"></span>Có mặt: {reportMetrics.presentCount}</span>
-                      <span className="flex items-center gap-0.5"><span className="h-1.5 w-1.5 rounded-full bg-amber-500"></span>Đi muộn: {reportMetrics.lateCount}</span>
-                      <span className="flex items-center gap-0.5"><span className="h-1.5 w-1.5 rounded-full bg-rose-500"></span>Vắng mặt: {reportMetrics.absentCount}</span>
-                    </span>
+                  <div className="rounded-lg bg-teal-50/80 px-3 py-1.5 text-teal-700 font-mono text-xs font-extrabold border border-teal-100/60 self-start sm:self-center">
+                    Tích lũy: {reportMetrics.totalEvents} buổi
                   </div>
                 </div>
 
@@ -1133,17 +1052,6 @@ export default function App() {
                     {filteredEventsForHistory.map((event) => {
                       const isExpanded = expandedEventId === event.id;
                       const [y, m, d] = event.date.split('-');
-                      const personalAttendee = event.attendees.find(a => a.isCompanion === false) || event.attendees[0];
-                      const personalStatusLabel = personalAttendee?.status === 'present' 
-                        ? 'Tôi: Có mặt' 
-                        : personalAttendee?.status === 'late' 
-                        ? 'Tôi: Đi muộn' 
-                        : 'Tôi: Vắng mặt';
-                      const personalStatusColor = personalAttendee?.status === 'present'
-                        ? 'bg-emerald-50 text-emerald-700 border-emerald-100'
-                        : personalAttendee?.status === 'late'
-                        ? 'bg-amber-50 text-amber-700 border-amber-100'
-                        : 'bg-rose-50 text-rose-700 border-rose-100';
                       const companionCount = event.attendees.filter(a => a.isCompanion !== false).length;
                       
                       return (
@@ -1178,8 +1086,8 @@ export default function App() {
 
                             <div className="flex items-center gap-3">
                               {/* Roster performance badge */}
-                              <span className={`hidden sm:inline-block font-mono text-xs font-extrabold px-2.5 py-0.5 rounded-full border ${personalStatusColor}`}>
-                                {personalStatusLabel}
+                              <span className="hidden sm:inline-block font-mono text-xs font-extrabold px-2.5 py-0.5 rounded-full border bg-teal-50 text-teal-700 border-teal-100">
+                                Đã ghi nhận
                               </span>
                               <div className="text-right">
                                 <span className="text-xs font-bold text-slate-700">
@@ -1208,22 +1116,23 @@ export default function App() {
 
                               {/* Attendees check list state */}
                               <div>
-                                <span className="block font-bold text-slate-500 text-[10px] uppercase tracking-wider mb-2">Chi tiết danh sách điểm danh</span>
+                                <span className="block font-bold text-slate-500 text-[10px] uppercase tracking-wider mb-2">Người cùng tham gia</span>
                                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                                  {event.attendees.map((att, idx) => (
-                                    <div key={idx} className="flex items-center justify-between rounded-lg border border-slate-100 bg-white p-2 px-3">
-                                      <span className="text-xs font-semibold text-slate-800 truncate max-w-[150px]">{att.name}</span>
-                                      <span className={`inline-block font-bold text-[10px] px-2 py-0.5 rounded-full leading-none ${
-                                        att.status === 'present'
-                                          ? 'bg-emerald-100 text-emerald-800'
-                                          : att.status === 'late'
-                                          ? 'bg-amber-100 text-amber-800'
-                                          : 'bg-rose-100 text-rose-800'
-                                      }`}>
-                                        {att.status === 'present' ? 'Có mặt' : att.status === 'late' ? 'Đi muộn' : 'Vắng'}
-                                      </span>
-                                    </div>
-                                  ))}
+                                  {event.attendees.map((att, idx) => {
+                                    const isSelf = att.isCompanion === false || att.name.includes("Tôi") || att.name.includes("Cá nhân");
+                                    return (
+                                      <div key={idx} className="flex items-center justify-between rounded-lg border border-slate-100 bg-white p-2 px-3">
+                                        <span className="text-xs font-semibold text-slate-800 truncate">{att.name}</span>
+                                        <span className={`inline-block font-bold text-[10px] px-2 py-0.5 rounded-full leading-none ${
+                                          isSelf
+                                            ? 'bg-teal-50 text-teal-700 border border-teal-100'
+                                            : 'bg-slate-50 text-slate-600 border border-slate-100'
+                                        }`}>
+                                          {isSelf ? 'Bạn (Cá nhân)' : 'Bạn đồng hành'}
+                                        </span>
+                                      </div>
+                                    );
+                                  })}
                                 </div>
                               </div>
 

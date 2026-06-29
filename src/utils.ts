@@ -91,42 +91,48 @@ export const calculateMetrics = (events: AttendanceEvent[]): AttendanceMetrics =
   };
 };
 
-// Calculate metrics specifically for the user's personal attendance
-export const calculatePersonalMetrics = (events: AttendanceEvent[]): AttendanceMetrics => {
-  let totalEvents = events.length;
-  let totalCheckins = 0;
-  let presentCount = 0;
-  let absentCount = 0;
-  let lateCount = 0;
+// Helper to parse duration string (e.g. "90 phút", "2 giờ") to minutes
+export const parseDurationToMinutes = (durationStr: string): number => {
+  if (!durationStr) return 0;
+  const clean = durationStr.toLowerCase().trim();
+  if (clean.includes('giờ') || clean.includes('g') || clean.includes('hour') || clean.includes('h')) {
+    const num = parseFloat(clean.replace(/[^0-9.]/g, ''));
+    return isNaN(num) ? 0 : Math.round(num * 60);
+  }
+  const num = parseInt(clean.replace(/[^0-9]/g, ''), 10);
+  return isNaN(num) ? 0 : num;
+};
+
+// Aggregate activity metrics (No longer needs attendance statuses)
+export interface ActivityMetrics {
+  totalEvents: number;
+  totalDurationMinutes: number;
+  totalCompanionsCount: number;
+}
+
+// Calculate metrics specifically for the logged activities
+export const calculatePersonalMetrics = (events: AttendanceEvent[]): ActivityMetrics => {
+  const totalEvents = events.length;
+  let totalDurationMinutes = 0;
+  const companionSet = new Set<string>();
 
   events.forEach((event) => {
-    // A personal attendee is one with isCompanion === false/undefined (or has specific personal name)
-    let personalAtt = event.attendees.find(a => a.isCompanion === false);
-    if (!personalAtt) {
-      personalAtt = event.attendees.find(a => a.name.includes("Tôi") || a.name.includes("Cá nhân"));
-    }
-    // Fallback to first attendee if there's no companion attribute at all (legacy data)
-    if (!personalAtt && event.attendees.length > 0) {
-      personalAtt = event.attendees[0];
-    }
-
-    if (personalAtt) {
-      totalCheckins++;
-      if (personalAtt.status === 'present') presentCount++;
-      else if (personalAtt.status === 'absent') absentCount++;
-      else if (personalAtt.status === 'late') lateCount++;
-    }
+    totalDurationMinutes += parseDurationToMinutes(event.expectedDuration);
+    
+    event.attendees.forEach((att) => {
+      const isComp = att.isCompanion === true || 
+                     (att.isCompanion === undefined && !att.name.includes("Tôi") && !att.name.includes("Cá nhân"));
+      if (isComp) {
+        const name = att.name.trim();
+        if (name) companionSet.add(name);
+      }
+    });
   });
-
-  const presentRate = totalCheckins > 0 ? Math.round(((presentCount + lateCount * 0.5) / totalCheckins) * 100) : 0;
 
   return {
     totalEvents,
-    totalCheckins,
-    presentCount,
-    absentCount,
-    lateCount,
-    presentRate,
+    totalDurationMinutes,
+    totalCompanionsCount: companionSet.size,
   };
 };
 
