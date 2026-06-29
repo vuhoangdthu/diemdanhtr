@@ -5,6 +5,7 @@ import {
   Clock,
   Image as ImageIcon,
   Upload,
+  Download,
   Trash2,
   Plus,
   CheckCircle2,
@@ -224,6 +225,46 @@ export default function App() {
       setConfigPanelMessage({ type: 'error', text: err.message || 'Lỗi khi lưu cấu hình' });
     } finally {
       setIsSavingConfig(false);
+    }
+  };
+
+  // Export database as JSON file (Backup)
+  const handleExportData = () => {
+    try {
+      const dataStr = JSON.stringify({ events }, null, 2);
+      const dataUri = 'data:application/json;charset=utf-8,' + encodeURIComponent(dataStr);
+      const exportFileDefaultName = `nhatky_backup_${new Date().toISOString().split('T')[0]}.json`;
+
+      const linkElement = document.createElement('a');
+      linkElement.setAttribute('href', dataUri);
+      linkElement.setAttribute('download', exportFileDefaultName);
+      linkElement.click();
+    } catch (err: any) {
+      alert('Không thể xuất dữ liệu: ' + err.message);
+    }
+  };
+
+  // Import database from JSON file (Restore)
+  const handleImportData = (e: ChangeEvent<HTMLInputElement>) => {
+    const fileReader = new FileReader();
+    if (e.target.files && e.target.files[0]) {
+      fileReader.readAsText(e.target.files[0], "UTF-8");
+      fileReader.onload = async (event) => {
+        try {
+          const parsed = JSON.parse(event.target?.result as string);
+          if (parsed && Array.isArray(parsed.events)) {
+            if (window.confirm('Bạn có chắc chắn muốn khôi phục dữ liệu từ tệp này? Toàn bộ hoạt động hiện tại trên máy chủ sẽ bị thay thế.')) {
+              setEvents(parsed.events);
+              await saveDatabase(parsed.events);
+              setConfigPanelMessage({ type: 'success', text: 'Khôi phục và đồng bộ dữ liệu thành công!' });
+            }
+          } else {
+            alert('Tệp tin không đúng định dạng sao lưu (Thiếu trường events).');
+          }
+        } catch (err: any) {
+          alert('Không thể đọc tệp sao lưu: ' + err.message);
+        }
+      };
     }
   };
 
@@ -693,6 +734,37 @@ export default function App() {
                   </div>
                 )}
 
+                {/* Sao lưu & Khôi phục dữ liệu ngoại tuyến (Offline Backup & Restore) */}
+                <div className="space-y-2 border-t border-slate-100 pt-3.5">
+                  <label className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Phương án tối ưu: Sao lưu &amp; Khôi phục ngoại tuyến
+                  </label>
+                  <p className="text-[10px] text-slate-400 leading-normal">
+                    Phương án đơn giản, an toàn tuyệt đối và nhanh chóng nhất. Bạn có thể tải toàn bộ tệp nhật ký về máy tính hoặc tải lên để khôi phục bất cứ lúc nào mà không cần cấu hình đám mây phức tạp.
+                  </p>
+                  <div className="grid grid-cols-2 gap-3 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleExportData}
+                      className="flex items-center justify-center gap-2 rounded-xl border border-teal-200 bg-teal-50/25 py-2.5 px-3 text-center text-xs font-bold text-teal-700 hover:bg-teal-50 transition-all shadow-xs"
+                    >
+                      <Download className="h-4 w-4" />
+                      Xuất File JSON (Backup)
+                    </button>
+
+                    <label className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50/40 py-2.5 px-3 text-center text-xs font-bold text-slate-700 hover:bg-slate-100 transition-all cursor-pointer shadow-xs">
+                      <Upload className="h-4 w-4 text-slate-600" />
+                      <span>Nhập File JSON (Restore)</span>
+                      <input
+                        type="file"
+                        accept=".json"
+                        onChange={handleImportData}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                </div>
+
                 <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
                   <button
                     type="button"
@@ -1007,7 +1079,7 @@ export default function App() {
                     id="notes"
                     value={formNotes}
                     onChange={(e) => setFormNotes(e.target.value)}
-                    placeholder="Nội dung thảo luận, bài học chính, địa điểm..."
+                    placeholder="Hoạt động, địa điểm..."
                     rows={2}
                     className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm outline-none transition-all focus:border-teal-500 placeholder:text-slate-400 resize-none"
                   ></textarea>
@@ -1035,7 +1107,7 @@ export default function App() {
                   ) : (
                     <>
                       <Check className="h-4 w-4" />
-                      <span>Lưu Sự Kiện &amp; Điểm Danh</span>
+                      <span>Lưu</span>
                     </>
                   )}
                 </button>
@@ -1053,7 +1125,7 @@ export default function App() {
                   onClick={() => {}}
                   className="border-b-2 border-teal-600 px-4 pb-3 text-sm font-bold text-teal-600 transition-colors"
                 >
-                  Báo Cáo &amp; Nhật Ký Hoạt Động
+                  Xem nhật ký
                 </button>
               </div>
 
@@ -1144,7 +1216,7 @@ export default function App() {
                 <div className="rounded-xl border border-teal-100/75 p-4 bg-gradient-to-r from-teal-500/[0.03] to-emerald-500/[0.03] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                   <div>
                     <span className="block text-xs font-bold text-teal-900 uppercase tracking-wide">Nhật ký rèn luyện cá nhân</span>
-                    <p className="text-[11px] text-slate-500 mt-0.5">Tất cả hoạt động đều được lưu trữ làm minh chứng chuyên cần của riêng bạn.</p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">Tất cả hoạt động đều được lưu trữ.</p>
                   </div>
                   <div className="rounded-lg bg-teal-50/80 px-3 py-1.5 text-teal-700 font-mono text-xs font-extrabold border border-teal-100/60 self-start sm:self-center">
                     Tích lũy: {reportMetrics.totalEvents} buổi
@@ -1387,7 +1459,7 @@ export default function App() {
       {/* FOOTER */}
       <footer className="border-t border-slate-200 bg-white py-6 mt-16 text-center text-xs text-slate-400" id="app-footer">
         <div className="mx-auto max-w-7xl px-4 flex flex-col sm:flex-row items-center justify-between gap-4 font-semibold">
-          <p>© 2026 Điểm danh &amp; Minh chứng Google Drive. Thiết kế tinh tế cho nghiệp vụ quản lý.</p>
+          <p>© 2026 Nhật lý hoạt động cá nhân.</p>
           <div className="flex items-center gap-1.5 text-teal-600">
             <Cloud className="h-4 w-4" />
             <span>Đồng bộ hóa đám mây Google Workspace</span>

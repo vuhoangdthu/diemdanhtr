@@ -43,6 +43,34 @@ const storage = multer.diskStorage({
 });
 const upload = multer({ storage });
 
+// ============================================================================
+// CẤU HÌNH GÁN CỨNG (HARDCODED CONFIG) CHO VERCEL / CLOUD RUN
+// Bạn có thể điền trực tiếp thông tin cấu hình Google Drive tại đây.
+// Khi triển khai trên Vercel, các thông tin này sẽ được sử dụng trực tiếp 
+// mà không bị mất khi Serverless khởi động lại (Cold Start).
+// ============================================================================
+const HARDCODED_CONFIG = {
+  // Chế độ lưu trữ: 'local' (cục bộ) hoặc 'drive' (Google Drive)
+  // Đổi thành 'drive' nếu bạn muốn kích hoạt đồng bộ Google Drive mặc định
+  storageMode: 'drive',
+
+  // ID Thư mục Google Drive dùng để lưu ảnh minh chứng và database
+  googleDriveFolderId: '1Ic54yEpXTjfJKT9GzaydtdrUkHCOnPkcDT6IrG1hOJZ775GUZideZPGX3mvFdS3YcpzH1ixF',
+
+  // Email của tài khoản dịch vụ Google (Service Account Email)
+  // Ví dụ: abc-xyz@project-id.iam.gserviceaccount.com
+  googleServiceAccountEmail: 'diemdanh-drive-sync@diemdanhminhchung.iam.gserviceaccount.com',
+
+  // Khóa riêng tư của tài khoản dịch vụ (Service Account Private Key)
+  // Bạn có thể dán toàn bộ khóa bắt đầu bằng "-----BEGIN PRIVATE KEY-----" 
+  // và kết thúc bằng "-----END PRIVATE KEY-----"
+  googleServiceAccountPrivateKey: '-----BEGIN PRIVATE KEY-----\nMIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQDCepSCtW2GssV4\nTteDx78jJ/tbvInoRh43TlPIGmlgKaQmhlXfXSeR8pCMWLM0tY2Yn4RDAowP6wt2\nz4DapxjA3n6a5hycOIwbbkKq6XctMHhR/JQe27P7zDMQ4BBqcq54H6CMKfY2WIVM\nzuOIq2Xqz/kBYwQYElKFzCINSdQecGg/she3ObykEHys1wqgsKuIsBWAA4jSwJvJ\npritC5G2OsWKb3fZpL/74YrYI9Ukvvu7V67KkLtQiTnpWCY0t+pdPdy3JXAp3XLN\n4iZYjQAAfMqV0N8qAt6GSPJy/ZazUp40cMvhACTKe/kviqxJLGlW2SozuAzSNL2S\n50Bj8oQDAgMBAAECggEADCuj2WdlZcpDpySqW9UnWUz6VkJyKbntnSdtNDbjt+b5\nnof5asOHibYk2Dhnncy4zwxruGfTgES4A6TqGutD4zOchH2r3HwbcU7RCqVJ1hpt\nuGL2maHFKmS1uc1T3N2CNpxzRyI/H4wiaqA0Rz+QRR9KJXPFWoSwnmGCeTnQ3C18\nfJTYNVAjL49vNUQQpE+wQb9HFUhxIRcgLbXS3W665e5lx+/lMONxWkhrHMp3V/v3\ndCVZvIWiPkzIo2SvLMjkPJ6ARW22M9qwJf7YPjORR83I4iBgZZ6nSiM5uXG7X+Z2\nypw/vdMpfCd5AnEvvq0IvGskw8JEgvA+TwXwZNOW3QKBgQDtDYs258mpjoPKaamE\nBaslpQP1HbR1xZaLZrBKvhQxhdyBjx2obHJZ2EBD5CGwos38osJhgltS8xuB99lk\nF2eWtbO6tKcufD1MgMGGopHT8uQmbVXltjQNe+CkcrFGLaTA+ygO1dGurx9pUiof\nmXyBkJykm+21sXTeKpJn4K8vNwKBgQDSBeg8IESRg7SvH2nNtwvBIq0axmWFBUvK\ngyIjDUVqpYXtDFyLa/vcWNzoE0m5CyHJhu17jh66CDy0Xj8sfCyj7mB2XhNklDWE\nx7G70+3iWBIg68YgLwmXBcTMxTCXzY1wGQrFimKrDly+yMw602ecVMjUL1E665ia\nD9YyMU6/lQKBgDZNpPeF7491A0HKJLgGqGcuPxLWpDFaexsiAf6NPoj9tj7DrzKW\n7Tchr88doo4ZLYDTNB4sQ4lkAYgrY9Rm/CbtJuf9XFLsyQoOcMbL1QYtnRAkecnu\njEwOda6WS3/dEuHWZx3G44rVuSdiWB33BiuUGh4nTjQSG8iNDg7XzKnPAoGAToUy\n3DfcKuMozEhcUDLdTCnguh/umJrwSRhZzO0LROH5fjSe7OlEUo9Ol92ONIZ67VNq\nukTaLAckWvLZf5I1Rly658YoTfQzRh86zdRgHb17mZ9MhX/QgAwCFeSrVDXfaUeT\nhWNFnFpURmfgIyYimIoCQ4IlRngKp57AICfbHzkCgYBiwERUITP2L3/BXxdsc4YB\ndQ1OHdN7Eb0rSelKOsQtIs7v9bXr9JHZAeiWGYM7V9ZBaq2WDK0p+javhBK9v6vh\niJNLvz4PnmqDPJuuj+rzjsIUL5Fkt6IGi/lCBK9sXzGEVa3u1JnR6obgDe0GGNC2\nugFMV4MqSw1xzW2DFbugRA==\n-----END PRIVATE KEY-----\n',
+
+  // Hoặc bạn có thể dán toàn bộ nội dung file JSON của Service Account vào đây
+  googleServiceAccountJson: '',
+};
+// ============================================================================
+
 // Helper to load current storage config (merge environment with saved file config)
 interface StorageConfig {
   storageMode: 'local' | 'drive';
@@ -62,10 +90,40 @@ const getStorageConfig = (): StorageConfig => {
     }
   }
 
-  // Parse fields from service account JSON if present
-  let saEmail = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || savedConfig.googleServiceAccountEmail || '';
-  let saKey = process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY || savedConfig.googleServiceAccountPrivateKey || '';
-  const saJsonStr = process.env.GOOGLE_SERVICE_ACCOUNT_JSON || savedConfig.googleServiceAccountJson || '';
+  // 1. Lấy giá trị mặc định từ cấu hình gán cứng (HARDCODED_CONFIG) nếu có thiết lập
+  let storageMode = HARDCODED_CONFIG.storageMode;
+  let googleDriveFolderId = HARDCODED_CONFIG.googleDriveFolderId;
+  let saEmail = HARDCODED_CONFIG.googleServiceAccountEmail;
+  let saKey = HARDCODED_CONFIG.googleServiceAccountPrivateKey;
+  let saJsonStr = HARDCODED_CONFIG.googleServiceAccountJson;
+
+  // 2. Nếu không có cấu hình gán cứng (hoặc để trống), fallback về biến môi trường (Environment Variables) hoặc cấu hình đã lưu (CONFIG_FILE)
+  if (!storageMode || storageMode === 'local') {
+    storageMode = (process.env.STORAGE_MODE || savedConfig.storageMode || 'local') as 'local' | 'drive';
+  }
+  if (!googleDriveFolderId) {
+    googleDriveFolderId = process.env.GOOGLE_DRIVE_FOLDER_ID || savedConfig.googleDriveFolderId || '';
+  }
+  if (!saEmail) {
+    saEmail = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || savedConfig.googleServiceAccountEmail || '';
+  }
+  if (!saKey) {
+    saKey = process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY || savedConfig.googleServiceAccountPrivateKey || '';
+  }
+  if (!saJsonStr) {
+    saJsonStr = process.env.GOOGLE_SERVICE_ACCOUNT_JSON || savedConfig.googleServiceAccountJson || '';
+  }
+
+  // Tự động phát hiện nếu người dùng dán toàn bộ file JSON vào ô Private Key hoặc cấu hình Private Key gán cứng
+  if (saKey && saKey.trim().startsWith('{')) {
+    try {
+      const saParsed = JSON.parse(saKey.trim());
+      if (saParsed.client_email) saEmail = saParsed.client_email;
+      if (saParsed.private_key) saKey = saParsed.private_key;
+    } catch (e: any) {
+      console.warn('Không thể tự động phân tích saKey dạng JSON, chuyển về xử lý chuỗi khóa thông thường:', e.message);
+    }
+  }
 
   if (saJsonStr) {
     try {
@@ -94,8 +152,8 @@ const getStorageConfig = (): StorageConfig => {
   }
 
   return {
-    storageMode: (process.env.STORAGE_MODE || savedConfig.storageMode || 'local') as 'local' | 'drive',
-    googleDriveFolderId: process.env.GOOGLE_DRIVE_FOLDER_ID || savedConfig.googleDriveFolderId || '',
+    storageMode,
+    googleDriveFolderId,
     googleServiceAccountEmail: saEmail,
     googleServiceAccountPrivateKey: saKey,
     googleServiceAccountJson: saJsonStr,
@@ -124,8 +182,8 @@ const getGoogleAccessToken = async (config: StorageConfig): Promise<string> => {
         formattedPrivateKey = formattedPrivateKey.slice(1, -1);
       }
 
-      // Replace literal escaped \n with actual newlines
-      formattedPrivateKey = formattedPrivateKey.replace(/\\n/g, '\n');
+      // Replace literal escaped \n with actual newlines, and standardize carriage returns
+      formattedPrivateKey = formattedPrivateKey.replace(/\\n/g, '\n').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
 
       // Ensure standard PEM headers exist
       if (!formattedPrivateKey.includes('-----BEGIN PRIVATE KEY-----')) {
@@ -133,8 +191,14 @@ const getGoogleAccessToken = async (config: StorageConfig): Promise<string> => {
           .replace('-----END PRIVATE KEY-----', '')
           .replace(/[\s\r\n]/g, ''); // strip spaces and newlines to format cleanly
         formattedPrivateKey = `-----BEGIN PRIVATE KEY-----\n${cleanKey}\n-----END PRIVATE KEY-----`;
-      } else if (!formattedPrivateKey.includes('-----END PRIVATE KEY-----')) {
-        formattedPrivateKey = `${formattedPrivateKey.trim()}\n-----END PRIVATE KEY-----`;
+      } else {
+        // If it already has headers, make sure standard format is maintained without extra spaces
+        const bodyStart = formattedPrivateKey.indexOf('-----BEGIN PRIVATE KEY-----') + '-----BEGIN PRIVATE KEY-----'.length;
+        const bodyEnd = formattedPrivateKey.indexOf('-----END PRIVATE KEY-----');
+        if (bodyEnd > bodyStart) {
+          const body = formattedPrivateKey.substring(bodyStart, bodyEnd).replace(/\s/g, '');
+          formattedPrivateKey = `-----BEGIN PRIVATE KEY-----\n${body}\n-----END PRIVATE KEY-----`;
+        }
       }
 
       const header = {
@@ -360,12 +424,22 @@ app.post('/api/config', (req, res) => {
   } = req.body;
 
   const current = getStorageConfig();
+
+  // Filter out masked placeholders so they don't overwrite real values
+  const finalPrivateKey = (googleServiceAccountPrivateKey && googleServiceAccountPrivateKey.includes('••••'))
+    ? current.googleServiceAccountPrivateKey
+    : (googleServiceAccountPrivateKey !== undefined ? googleServiceAccountPrivateKey : current.googleServiceAccountPrivateKey);
+
+  const finalJson = (googleServiceAccountJson && googleServiceAccountJson.includes('••••'))
+    ? current.googleServiceAccountJson
+    : (googleServiceAccountJson !== undefined ? googleServiceAccountJson : current.googleServiceAccountJson);
+
   const updated: StorageConfig = {
     storageMode: storageMode || current.storageMode,
     googleDriveFolderId: googleDriveFolderId !== undefined ? googleDriveFolderId : current.googleDriveFolderId,
     googleServiceAccountEmail: googleServiceAccountEmail !== undefined ? googleServiceAccountEmail : current.googleServiceAccountEmail,
-    googleServiceAccountPrivateKey: googleServiceAccountPrivateKey !== undefined ? googleServiceAccountPrivateKey : current.googleServiceAccountPrivateKey,
-    googleServiceAccountJson: googleServiceAccountJson !== undefined ? googleServiceAccountJson : current.googleServiceAccountJson,
+    googleServiceAccountPrivateKey: finalPrivateKey,
+    googleServiceAccountJson: finalJson,
   };
 
   try {
@@ -522,7 +596,7 @@ app.get('/api/files/view/:filename', (req, res) => {
 const distPath = path.join(process.cwd(), 'dist');
 const hasBuiltAssets = fs.existsSync(path.join(distPath, 'index.html'));
 
-if (process.env.NODE_ENV !== 'production' && !hasBuiltAssets) {
+if (process.env.NODE_ENV !== 'production') {
   async function startServer() {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
