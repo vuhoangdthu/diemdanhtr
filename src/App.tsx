@@ -21,7 +21,10 @@ import {
   ChevronUp,
   ExternalLink,
   Sparkles,
-  Check
+  Check,
+  Settings,
+  Database,
+  Server
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -31,14 +34,6 @@ import {
   AttendanceStatus,
   ProofFile
 } from './types';
-import {
-  initAuth,
-  googleSignIn,
-  logout,
-  uploadProofFileToDrive,
-  loadDatabaseFromDrive,
-  saveDatabaseToDrive
-} from './googleAuth';
 import { getMockEvents } from './mockData';
 import {
   formatDateString,
@@ -52,64 +47,38 @@ import {
 } from './utils';
 
 export default function App() {
-  // Auth state
-  const [user, setUser] = useState<any>(null);
-  const [accessToken, setAccessToken] = useState<string | null>(null);
-  const [isLoggingIn, setIsLoggingIn] = useState(false);
+  // Sync Status
   const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'success' | 'error'>('idle');
   const [syncMessage, setSyncMessage] = useState<string>('');
 
-  const isIframe = typeof window !== 'undefined' && window.self !== window.top;
+  // Storage and System configuration state
+  const [showConfigPanel, setShowConfigPanel] = useState(false);
+  const [config, setConfig] = useState<{
+    storageMode: 'local' | 'drive';
+    googleDriveFolderId: string;
+    googleServiceAccountEmail: string;
+    googleServiceAccountPrivateKey: string;
+    googleServiceAccountJson: string;
+    isConfigured: boolean;
+    localStoragePath: string;
+  }>({
+    storageMode: 'local',
+    googleDriveFolderId: '',
+    googleServiceAccountEmail: '',
+    googleServiceAccountPrivateKey: '',
+    googleServiceAccountJson: '',
+    isConfigured: false,
+    localStoragePath: ''
+  });
 
-  // Google Auth Bridge Popup States
-  const [isAuthTrigger, setIsAuthTrigger] = useState(false);
-  const [authBridgeStatus, setAuthBridgeStatus] = useState<'idle' | 'processing' | 'success' | 'error'>('idle');
-  const [authBridgeError, setAuthBridgeError] = useState('');
-
-  // Handle Auth Bridge Flow when opened as top-level popup from iframe
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('auth_trigger') === 'true') {
-      setIsAuthTrigger(true);
-      setAuthBridgeStatus('processing');
-      
-      const runBridgeAuth = async () => {
-        try {
-          const res = await googleSignIn();
-          if (res) {
-            setAuthBridgeStatus('success');
-            if (window.opener) {
-              window.opener.postMessage({
-                type: 'AUTH_SUCCESS',
-                idToken: res.idToken,
-                accessToken: res.accessToken
-              }, '*');
-              
-              setTimeout(() => {
-                window.close();
-              }, 1500);
-            } else {
-              throw new Error('Không tìm thấy cửa sổ gốc để phản hồi.');
-            }
-          } else {
-            throw new Error('Đăng nhập không trả về kết quả.');
-          }
-        } catch (err: any) {
-          console.error('Bridge auth failed:', err);
-          setAuthBridgeStatus('error');
-          setAuthBridgeError(err.message || String(err));
-          if (window.opener) {
-            window.opener.postMessage({
-              type: 'AUTH_FAILURE',
-              error: err.message || String(err)
-            }, '*');
-          }
-        }
-      };
-
-      runBridgeAuth();
-    }
-  }, []);
+  // Edit config inputs
+  const [editStorageMode, setEditStorageMode] = useState<'local' | 'drive'>('local');
+  const [editServiceAccountEmail, setEditServiceAccountEmail] = useState('');
+  const [editServiceAccountPrivateKey, setEditServiceAccountPrivateKey] = useState('');
+  const [editServiceAccountJson, setEditServiceAccountJson] = useState('');
+  const [editFolderId, setEditFolderId] = useState('');
+  const [isSavingConfig, setIsSavingConfig] = useState(false);
+  const [configPanelMessage, setConfigPanelMessage] = useState<{ type: 'success' | 'error', text: string } | null>(null);
 
   // App core database
   const [events, setEvents] = useState<AttendanceEvent[]>([]);
@@ -141,130 +110,117 @@ export default function App() {
   const [isDragActive, setIsDragActive] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // 1. Initial Load & Auth Sync
-  useEffect(() => {
-    // A. Load from LocalStorage first to show immediate content
-    const localDbStr = localStorage.getItem('diemdanh_db');
-    if (localDbStr) {
-      try {
-        const parsed = JSON.parse(localDbStr) as AttendanceDatabase;
-        setEvents(parsed.events || []);
-      } catch (e) {
-        console.error('Failed to parse local storage DB:', e);
-        setEvents(getMockEvents());
-      }
-    } else {
-      // Prepopulate with rich mock events
-      const mocks = getMockEvents();
-      setEvents(mocks);
-      localStorage.setItem('diemdanh_db', JSON.stringify({ events: mocks }));
-    }
-
-    // B. Setup Firebase Auth
-    initAuth(
-      async (firebaseUser, token) => {
-        setUser(firebaseUser);
-        setAccessToken(token);
-        // Automatically sync database from Google Drive when authenticated
-        triggerDriveSync(token, firebaseUser);
-      },
-      () => {
-        setUser(null);
-        setAccessToken(null);
-      }
-    );
-  }, []);
-
-  // Sync to local storage whenever events state changes
-  const saveToLocalStorage = (newEvents: AttendanceEvent[]) => {
-    localStorage.setItem('diemdanh_db', JSON.stringify({ events: newEvents }));
-  };
-
-  // Google Drive Sync handler
-  const triggerDriveSync = async (token: string, currentUser: any) => {
+  // Load database from server
+  const fetchDatabase = async () => {
     setSyncStatus('syncing');
-    setSyncMessage('Đang kết nối Google Drive...');
+    setSyncMessage('Đang kết nối tải dữ liệu từ Server...');
     try {
-      const driveDb = await loadDatabaseFromDrive(token);
-      
-      const localDbStr = localStorage.getItem('diemdanh_db');
-      let currentLocalEvents: AttendanceEvent[] = [];
-      if (localDbStr) {
-        try {
-          currentLocalEvents = (JSON.parse(localDbStr) as AttendanceDatabase).events || [];
-        } catch (_) {}
-      } else {
-        currentLocalEvents = events;
-      }
-
-      if (driveDb && driveDb.events) {
-        // Merge strategy: combine local and remote, resolving duplicates by createdAt time
-        const mergedEvents = mergeDatabases(currentLocalEvents, driveDb.events);
-        setEvents(mergedEvents);
-        saveToLocalStorage(mergedEvents);
-
-        // Upload merged back to Google Drive to keep both in perfect sync
-        await saveDatabaseToDrive({ events: mergedEvents, lastSyncedAt: new Date().toISOString() }, token);
+      const res = await fetch('/api/db');
+      if (res.ok) {
+        const data = await res.json();
+        setEvents(data.events || []);
         setSyncStatus('success');
-        setSyncMessage('Đã đồng bộ thành công với Google Drive!');
+        setSyncMessage(data.lastSyncedAt ? 'Đồng bộ dữ liệu thành công!' : 'Đã tải cơ sở dữ liệu từ Server.');
       } else {
-        // No DB on drive, upload current local DB to drive
-        await saveDatabaseToDrive({ events: currentLocalEvents, lastSyncedAt: new Date().toISOString() }, token);
-        setSyncStatus('success');
-        setSyncMessage('Đã tạo mới và lưu trữ database trên Google Drive!');
+        throw new Error('Lỗi tải dữ liệu từ Server');
       }
     } catch (err: any) {
-      console.error('Lỗi đồng bộ Google Drive:', err);
+      console.error('Lỗi tải database:', err);
       setSyncStatus('error');
-      setSyncMessage('Không thể đồng bộ. Đang chạy ở chế độ offline.');
+      setSyncMessage('Lỗi kết nối Server. Đang chạy chế độ ngoại tuyến tạm thời.');
     }
   };
 
-  // Merge local & remote arrays
-  const mergeDatabases = (local: AttendanceEvent[], remote: AttendanceEvent[]): AttendanceEvent[] => {
-    const map = new Map<string, AttendanceEvent>();
-    local.forEach((e) => map.set(e.id, e));
-    remote.forEach((e) => {
-      const existing = map.get(e.id);
-      if (!existing || new Date(e.createdAt) > new Date(existing.createdAt)) {
-        map.set(e.id, e);
+  // Save database to server
+  const saveDatabase = async (updatedEvents: AttendanceEvent[]) => {
+    setSyncStatus('syncing');
+    setSyncMessage('Đang lưu trữ dữ liệu lên Server...');
+    try {
+      const res = await fetch('/api/db', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          events: updatedEvents,
+          lastSyncedAt: new Date().toISOString()
+        })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        setSyncStatus(data.driveSyncSuccess ? 'success' : 'idle');
+        setSyncMessage(data.message);
+      } else {
+        throw new Error('Không thể lưu lên Server.');
       }
-    });
-    return Array.from(map.values()).sort((a, b) => b.date.localeCompare(a.date));
+    } catch (err: any) {
+      console.error('Lỗi khi lưu database:', err);
+      setSyncStatus('error');
+      setSyncMessage('Lưu trữ thất bại! Không thể kết nối với Server.');
+    }
   };
 
-  // 2. Authentication triggers
-  const handleSignIn = async () => {
-    setIsLoggingIn(true);
+  // Fetch storage config from server
+  const fetchConfig = async () => {
     try {
-      const res = await googleSignIn();
-      if (res) {
-        setUser(res.user);
-        setAccessToken(res.accessToken);
-        await triggerDriveSync(res.accessToken, res.user);
+      const res = await fetch('/api/config');
+      if (res.ok) {
+        const data = await res.json();
+        setConfig(data);
+        setEditStorageMode(data.storageMode);
+        setEditServiceAccountEmail(data.googleServiceAccountEmail || '');
+        setEditServiceAccountPrivateKey(''); // Leave blank on UI unless user updates it
+        setEditServiceAccountJson(''); // Leave blank on UI unless user updates it
+        setEditFolderId(data.googleDriveFolderId || '');
       }
     } catch (err) {
-      console.error('Google Sign in failed:', err);
-      setSyncStatus('error');
-      setSyncMessage('Đăng nhập Google thất bại.');
+      console.error('Lỗi lấy cấu hình lưu trữ:', err);
+    }
+  };
+
+  // Save storage config to server
+  const handleSaveConfig = async (e: FormEvent) => {
+    e.preventDefault();
+    setIsSavingConfig(true);
+    setConfigPanelMessage(null);
+    try {
+      const payload: any = {
+        storageMode: editStorageMode,
+        googleDriveFolderId: editFolderId
+      };
+      if (editServiceAccountEmail) payload.googleServiceAccountEmail = editServiceAccountEmail;
+      if (editServiceAccountPrivateKey) payload.googleServiceAccountPrivateKey = editServiceAccountPrivateKey;
+      if (editServiceAccountJson) payload.googleServiceAccountJson = editServiceAccountJson;
+
+      const res = await fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      if (res.ok) {
+        setConfigPanelMessage({ type: 'success', text: 'Đã lưu cấu hình Service Account và áp dụng thành công!' });
+        await fetchConfig();
+        await fetchDatabase();
+        setTimeout(() => {
+          setShowConfigPanel(false);
+          setConfigPanelMessage(null);
+        }, 1500);
+      } else {
+        const errData = await res.json();
+        throw new Error(errData.error || 'Lỗi không rõ khi lưu cấu hình');
+      }
+    } catch (err: any) {
+      setConfigPanelMessage({ type: 'error', text: err.message || 'Lỗi khi lưu cấu hình' });
     } finally {
-      setIsLoggingIn(false);
+      setIsSavingConfig(false);
     }
   };
 
-  const handleSignOut = async () => {
-    const confirmLogout = window.confirm('Bạn có muốn đăng xuất khỏi tài khoản Google? Minh chứng mới sẽ chỉ lưu trữ cục bộ.');
-    if (!confirmLogout) return;
-    try {
-      await logout();
-      setUser(null);
-      setAccessToken(null);
-      setSyncStatus('idle');
-      setSyncMessage('');
-    } catch (err) {
-      console.error('Logout failed:', err);
-    }
-  };
+  // 1. Initial Load
+  useEffect(() => {
+    fetchConfig();
+    fetchDatabase();
+  }, []);
 
   // 3. Attendee input parsing
   const handleAddBulkAttendees = () => {
@@ -365,40 +321,52 @@ export default function App() {
     try {
       const proofFilesList: ProofFile[] = [];
 
-      // A. Upload proof images if signed in to Google Drive
-      if (accessToken && selectedFiles.length > 0) {
-        for (let i = 0; i < selectedFiles.length; i++) {
-          const file = selectedFiles[i];
-          setUploadProgress(`Đang tải ảnh minh chứng ${i + 1}/${selectedFiles.length} lên Google Drive...`);
-          try {
-            const uploaded = await uploadProofFileToDrive(file, accessToken);
-            proofFilesList.push(uploaded);
-          } catch (uploadErr) {
-            console.error(`Failed to upload ${file.name}:`, uploadErr);
-            // If failed, fall back to locally saved blob preview
+      // A. Upload proof images directly to backend Server (and optionally Drive in background)
+      if (selectedFiles.length > 0) {
+        setUploadProgress(`Đang tải ${selectedFiles.length} tệp minh chứng lên máy chủ...`);
+        const formData = new FormData();
+        selectedFiles.forEach(file => {
+          formData.append('files', file);
+        });
+
+        try {
+          const res = await fetch('/api/upload', {
+            method: 'POST',
+            body: formData
+          });
+
+          if (res.ok) {
+            const data = await res.json();
+            if (data.success && Array.isArray(data.files)) {
+              data.files.forEach((fileObj: any) => {
+                proofFilesList.push({
+                  id: fileObj.id,
+                  name: fileObj.name,
+                  driveUrl: fileObj.driveUrl,
+                  thumbnailUrl: fileObj.thumbnailUrl
+                });
+              });
+            }
+          } else {
+            throw new Error('Lỗi phản hồi từ máy chủ');
+          }
+        } catch (uploadErr: any) {
+          console.error('Lỗi khi tải tệp lên server:', uploadErr);
+          // Fallback to local preview URLs
+          selectedFiles.forEach((file, index) => {
             proofFilesList.push({
-              id: `local-fail-${Date.now()}-${i}`,
+              id: `local-fallback-${Date.now()}-${index}`,
               name: file.name,
               driveUrl: '#',
-              thumbnailUrl: filePreviews[i]?.url
+              thumbnailUrl: filePreviews[index]?.url || ''
             });
-          }
-        }
-      } else if (selectedFiles.length > 0) {
-        // Not logged in to Drive but uploaded files - save with temporary Object URLs
-        selectedFiles.forEach((file, index) => {
-          proofFilesList.push({
-            id: `local-offline-${Date.now()}-${index}`,
-            name: file.name,
-            driveUrl: '#',
-            thumbnailUrl: filePreviews[index]?.url
           });
-        });
+        }
       }
 
       // Build personal attendee
       const personalAttendee: Attendee = {
-        name: user?.displayName || 'Tôi (Cá nhân)',
+        name: 'Tôi (Cá nhân)',
         status: 'present',
         isCompanion: false
       };
@@ -425,21 +393,10 @@ export default function App() {
 
       const updatedEvents = [newEvent, ...events];
       setEvents(updatedEvents);
-      saveToLocalStorage(updatedEvents);
 
-      // C. Save back to Google Drive if connected
-      if (accessToken) {
-        setUploadProgress('Đang đồng bộ cơ sở dữ liệu lên Google Drive...');
-        try {
-          await saveDatabaseToDrive({ events: updatedEvents, lastSyncedAt: new Date().toISOString() }, accessToken);
-          setSyncStatus('success');
-          setSyncMessage('Đã thêm sự kiện và đồng bộ lên Google Drive!');
-        } catch (syncErr) {
-          console.error('Drive save failed on new event:', syncErr);
-          setSyncStatus('error');
-          setSyncMessage('Lưu cục bộ thành công. Đồng bộ Drive thất bại.');
-        }
-      }
+      // C. Save back to server
+      setUploadProgress('Đang lưu trữ sự kiện lên máy chủ...');
+      await saveDatabase(updatedEvents);
 
       // D. Reset Form States
       setFormTitle('');
@@ -449,7 +406,7 @@ export default function App() {
       filePreviews.forEach(p => URL.revokeObjectURL(p.url)); // Cleanup URLs
       setFilePreviews([]);
       setUploadProgress('');
-      alert('Đã lưu sự kiện điểm danh thành công!');
+      alert('Đã lưu sự kiện điểm danh và minh chứng thành công!');
 
     } catch (err: any) {
       console.error('Error saving event:', err);
@@ -466,21 +423,7 @@ export default function App() {
 
     const updatedEvents = events.filter(e => e.id !== id);
     setEvents(updatedEvents);
-    saveToLocalStorage(updatedEvents);
-
-    if (accessToken) {
-      setSyncStatus('syncing');
-      setSyncMessage('Đang đồng bộ xóa dữ liệu lên Google Drive...');
-      try {
-        await saveDatabaseToDrive({ events: updatedEvents, lastSyncedAt: new Date().toISOString() }, accessToken);
-        setSyncStatus('success');
-        setSyncMessage('Đã xóa sự kiện và đồng bộ thành công!');
-      } catch (err) {
-        console.error('Failed to sync delete:', err);
-        setSyncStatus('error');
-        setSyncMessage('Đã xóa cục bộ. Đồng bộ Drive thất bại.');
-      }
-    }
+    await saveDatabase(updatedEvents);
   };
 
   // 7. Calculate filters and statistics for reports
@@ -525,60 +468,6 @@ export default function App() {
     return matchesSearch;
   });
 
-  if (isAuthTrigger) {
-    return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6 font-sans">
-        <div className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-8 shadow-xl text-center space-y-6">
-          <div className="flex justify-center">
-            {authBridgeStatus === 'processing' ? (
-              <div className="relative flex items-center justify-center">
-                <div className="h-16 w-16 animate-spin rounded-full border-4 border-teal-500 border-t-transparent"></div>
-                <div className="absolute font-bold text-xs text-teal-600 font-mono">GO</div>
-              </div>
-            ) : authBridgeStatus === 'success' ? (
-              <div className="h-16 w-16 rounded-full bg-emerald-50 text-emerald-500 flex items-center justify-center border border-emerald-200">
-                <svg className="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                </svg>
-              </div>
-            ) : (
-              <div className="h-16 w-16 rounded-full bg-rose-50 text-rose-500 flex items-center justify-center border border-rose-200">
-                <svg className="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </div>
-            )}
-          </div>
-
-          <div className="space-y-2">
-            <h2 className="text-lg font-extrabold text-slate-800">
-              {authBridgeStatus === 'processing' && 'Đang kết nối tài khoản Google...'}
-              {authBridgeStatus === 'success' && 'Đăng nhập thành công!'}
-              {authBridgeStatus === 'error' && 'Kết nối thất bại'}
-            </h2>
-            <p className="text-xs text-slate-500 leading-relaxed">
-              {authBridgeStatus === 'processing' && 'Vui lòng hoàn tất quá trình chọn tài khoản trong cửa sổ popup của Google để đồng bộ dữ liệu.'}
-              {authBridgeStatus === 'success' && 'Cửa sổ cầu nối này sẽ tự động đóng sau giây lát và chuyển dữ liệu đồng bộ về ứng dụng chính.'}
-              {authBridgeStatus === 'error' && (authBridgeError || 'Có lỗi xảy ra trong quá trình xác thực.')}
-            </p>
-          </div>
-
-          {authBridgeStatus === 'error' && (
-            <button
-              onClick={() => window.close()}
-              className="w-full rounded-xl bg-slate-800 py-2.5 text-xs font-bold text-white transition-all hover:bg-slate-700 shadow-sm"
-            >
-              Đóng cửa sổ này
-            </button>
-          )}
-
-          <div className="pt-2 border-t border-slate-100 text-[10px] text-slate-400 font-semibold font-mono">
-            GOOGLE SIGN-IN BRIDGE • CHUYÊN CẦN MINH CHỨNG
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="min-h-screen bg-slate-50 font-sans text-slate-800 antialiased" id="main-container">
@@ -595,70 +484,225 @@ export default function App() {
                   Hệ thống Điểm danh &amp; Minh chứng
                 </h1>
                 <p className="mt-0.5 text-sm text-slate-500" id="app-subtitle">
-                  Tự động lưu trữ hình ảnh minh chứng lên Google Drive cá nhân
+                  Tự động lưu trữ và đồng bộ minh chứng chạy ngầm bảo mật
                 </p>
               </div>
             </div>
 
-            {/* Profile widget and Google drive status */}
+            {/* Profile widget and Server/Drive storage status */}
             <div className="flex flex-wrap items-center gap-3" id="auth-panel">
-              {user ? (
-                <div className="flex items-center gap-3 rounded-full border border-slate-200 bg-slate-50 p-1.5 pr-4 shadow-2xs" id="profile-connected">
-                  {user.photoURL ? (
-                    <img
-                      src={user.photoURL}
-                      alt={user.displayName}
-                      className="h-8 w-8 rounded-full border border-teal-500"
-                      referrerPolicy="no-referrer"
-                    />
-                  ) : (
-                    <div className="flex h-8 w-8 items-center justify-center rounded-full bg-teal-500 text-sm font-semibold text-white">
-                      {user.displayName?.charAt(0) || 'U'}
-                    </div>
-                  )}
-                  <div className="text-left">
-                    <p className="text-xs font-semibold text-slate-900 leading-none">{user.displayName}</p>
-                    <div className="mt-0.5 flex items-center gap-1">
-                      <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                      <span className="text-[10px] font-medium text-slate-500">Đã kết nối Drive</span>
-                    </div>
-                  </div>
-                  <button
-                    onClick={handleSignOut}
-                    title="Đăng xuất khỏi Google"
-                    className="ml-2 rounded-full p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-600 transition-colors"
-                    id="btn-signout"
-                  >
-                    <LogOut className="h-4 w-4" />
-                  </button>
+              <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 p-1.5 pr-4 shadow-2xs" id="profile-connected">
+                <div className={`flex h-8 w-8 items-center justify-center rounded-full text-white ${
+                  config.storageMode === 'drive' ? 'bg-emerald-500' : 'bg-teal-500'
+                }`}>
+                  {config.storageMode === 'drive' ? <Cloud className="h-4.5 w-4.5" /> : <Server className="h-4.5 w-4.5" />}
                 </div>
-              ) : (
-                <div className="flex flex-col items-end gap-1.5">
-                  <button
-                    onClick={handleSignIn}
-                    disabled={isLoggingIn}
-                    className="gsi-material-button flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition-all hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:ring-offset-2 disabled:opacity-50"
-                    id="btn-signin"
-                  >
-                    <svg className="h-4 w-4" viewBox="0 0 48 48">
-                      <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"></path>
-                      <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"></path>
-                      <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"></path>
-                      <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"></path>
-                    </svg>
-                    <span>{isLoggingIn ? 'Đang kết nối...' : 'Đăng nhập Google'}</span>
-                  </button>
-                  {isIframe && (
-                    <span className="text-[10px] text-slate-400 font-medium max-w-[240px] text-right leading-relaxed block">
-                      💡 Nếu popup tự đóng hoặc không phản hồi, hãy nhấn nút mở ứng dụng ở <strong>Tab mới</strong> ở góc trên bên phải thanh công cụ để đăng nhập bình thường.
+                <div className="text-left">
+                  <p className="text-xs font-bold text-slate-900 leading-none">
+                    Lưu trữ: {config.storageMode === 'drive' ? 'Google Drive' : 'Máy chủ Cục bộ'}
+                  </p>
+                  <div className="mt-0.5 flex items-center gap-1">
+                    <span className={`inline-block h-1.5 w-1.5 rounded-full ${
+                      config.storageMode === 'drive' && config.isConfigured ? 'bg-emerald-500 animate-pulse' : 'bg-teal-500 animate-pulse'
+                    }`}></span>
+                    <span className="text-[10px] font-medium text-slate-500">
+                      {config.storageMode === 'drive' 
+                        ? (config.isConfigured ? 'Đang đồng bộ tự động' : 'Chưa nhập API Keys') 
+                        : 'Lưu trữ server an toàn'}
                     </span>
-                  )}
+                  </div>
                 </div>
-              )}
+
+                <button
+                  onClick={() => {
+                    setEditStorageMode(config.storageMode);
+                    setEditServiceAccountEmail(config.googleServiceAccountEmail || '');
+                    setEditServiceAccountPrivateKey('');
+                    setEditServiceAccountJson('');
+                    setEditFolderId(config.googleDriveFolderId || '');
+                    setShowConfigPanel(true);
+                  }}
+                  title="Cấu hình hệ thống &amp; Đồng bộ"
+                  className="ml-3 rounded-full bg-slate-200/60 p-1.5 text-slate-500 hover:bg-slate-200 hover:text-slate-800 transition-colors"
+                  id="btn-settings"
+                >
+                  <Settings className="h-4 w-4" />
+                </button>
+              </div>
             </div>
           </div>
         </div>
       </header>
+
+      {/* 2. System Settings Panel Modal */}
+      <AnimatePresence>
+        {showConfigPanel && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs"
+          >
+            <motion.div
+              initial={{ scale: 0.95, y: 15 }}
+              animate={{ scale: 1, y: 0 }}
+              exit={{ scale: 0.95, y: 15 }}
+              className="w-full max-w-lg rounded-2xl border border-slate-100 bg-white p-6 shadow-xl space-y-5"
+            >
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div className="flex items-center gap-2">
+                  <Settings className="h-5 w-5 text-teal-600" />
+                  <h2 className="text-lg font-bold text-slate-900">Cấu hình Hệ thống &amp; Lưu trữ</h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowConfigPanel(false)}
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-50 hover:text-slate-600 transition-colors"
+                >
+                  <XCircle className="h-5 w-5" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveConfig} className="space-y-4">
+                {configPanelMessage && (
+                  <div className={`p-3 rounded-lg text-xs font-semibold border ${
+                    configPanelMessage.type === 'success' 
+                      ? 'bg-emerald-50 border-emerald-100 text-emerald-800' 
+                      : 'bg-rose-50 border-rose-100 text-rose-800'
+                  }`}>
+                    {configPanelMessage.text}
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <label className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Nơi lưu trữ &amp; Phương thức đồng bộ
+                  </label>
+                  <div className="grid grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setEditStorageMode('local')}
+                      className={`flex flex-col items-center justify-center gap-2 rounded-xl border p-4 text-center transition-all ${
+                        editStorageMode === 'local'
+                          ? 'border-teal-500 bg-teal-50/50 text-teal-900 shadow-sm ring-1 ring-teal-500'
+                          : 'border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 text-slate-700'
+                      }`}
+                    >
+                      <Server className="h-5 w-5 text-teal-600" />
+                      <div>
+                        <p className="text-xs font-bold">Lưu cục bộ Server</p>
+                        <p className="text-[10px] text-slate-400">An toàn, lưu trên đĩa cứng máy chủ</p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setEditStorageMode('drive')}
+                      className={`flex flex-col items-center justify-center gap-2 rounded-xl border p-4 text-center transition-all ${
+                        editStorageMode === 'drive'
+                          ? 'border-teal-500 bg-teal-50/50 text-teal-900 shadow-sm ring-1 ring-teal-500'
+                          : 'border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 text-slate-700'
+                      }`}
+                    >
+                      <Cloud className="h-5 w-5 text-emerald-600" />
+                      <div>
+                        <p className="text-xs font-bold">Đồng bộ Google Drive</p>
+                        <p className="text-[10px] text-slate-400">Chạy ngầm thông qua App Connection</p>
+                      </div>
+                    </button>
+                  </div>
+                </div>
+
+                {editStorageMode === 'drive' && (
+                  <div className="space-y-3.5 border-t border-slate-100 pt-3.5">
+                    <div className="rounded-lg bg-emerald-50/70 border border-emerald-100 p-3 text-[11px] text-emerald-800 leading-relaxed">
+                      <p className="font-bold">⚙️ Đồng bộ qua Google Service Account (Bypass Popups hoàn toàn):</p>
+                      <p className="mt-0.5">
+                        Phương thức này sử dụng tài khoản dịch vụ chạy ngầm bảo mật tuyệt đối. 
+                        Bạn chỉ cần <strong>chia sẻ Thư mục Google Drive của bạn</strong> cho email của Service Account với quyền Người chỉnh sửa (Editor).
+                      </p>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-xs font-bold text-slate-700 flex items-center justify-between">
+                        <span>Cách 1: Dán Toàn Bộ Nội Dung Tệp JSON Key <span className="text-[10px] text-teal-600 font-normal">(Khuyên dùng - Nhanh nhất)</span></span>
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={editServiceAccountJson}
+                        onChange={(e) => setEditServiceAccountJson(e.target.value)}
+                        placeholder='Dán toàn bộ nội dung file JSON vào đây (Ví dụ: { "type": "service_account", "project_id": ... })'
+                        className="w-full rounded-lg border border-slate-200 bg-slate-50/50 px-3 py-2 text-xs font-mono focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-teal-500"
+                      />
+                    </div>
+
+                    <div className="relative flex py-1 items-center">
+                      <div className="flex-grow border-t border-slate-150"></div>
+                      <span className="flex-shrink mx-4 text-[10px] font-bold text-slate-400 uppercase">Hoặc Nhập Thủ Công</span>
+                      <div className="flex-grow border-t border-slate-150"></div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="space-y-1">
+                        <label className="text-xs font-bold text-slate-700">Google Service Account Email (Client Email)</label>
+                        <input
+                          type="email"
+                          value={editServiceAccountEmail}
+                          onChange={(e) => setEditServiceAccountEmail(e.target.value)}
+                          placeholder={config.googleServiceAccountEmail || "username@project-id.iam.gserviceaccount.com"}
+                          className="w-full rounded-lg border border-slate-200 bg-slate-50/50 px-3 py-2 text-xs focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-teal-500"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-xs font-bold text-slate-700">Service Account Private Key</label>
+                        <textarea
+                          rows={2}
+                          value={editServiceAccountPrivateKey}
+                          onChange={(e) => setEditServiceAccountPrivateKey(e.target.value)}
+                          placeholder={config.googleServiceAccountPrivateKey ? "•••••••• (Đã cấu hình, nhập mới để cập nhật)" : "-----BEGIN PRIVATE KEY-----\n..."}
+                          className="w-full rounded-lg border border-slate-200 bg-slate-50/50 px-3 py-2 text-xs font-mono focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-teal-500"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1 border-t border-slate-100 pt-3">
+                      <label className="text-xs font-bold text-slate-700">Thư mục Google Drive (Folder ID)</label>
+                      <input
+                        type="text"
+                        value={editFolderId}
+                        onChange={(e) => setEditFolderId(e.target.value)}
+                        placeholder="Ví dụ: 1a2b3c4d5e... (Folder ID được share với Email Service Account ở trên)"
+                        className="w-full rounded-lg border border-slate-200 bg-slate-50/50 px-3 py-2 text-xs focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-teal-500"
+                      />
+                      <p className="text-[10px] text-slate-400 leading-normal">
+                        *Lưu ý: Bắt buộc phải nhập Folder ID của thư mục đã được bạn chia sẻ quyền Editor cho Email Service Account ở trên.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
+                  <button
+                    type="button"
+                    onClick={() => setShowConfigPanel(false)}
+                    className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-500 hover:bg-slate-50 hover:text-slate-700 transition-colors"
+                  >
+                    Hủy bỏ
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSavingConfig}
+                    className="rounded-xl bg-teal-600 px-4 py-2 text-xs font-bold text-white shadow-md shadow-teal-500/10 hover:bg-teal-500 transition-colors disabled:opacity-50"
+                  >
+                    {isSavingConfig ? 'Đang lưu...' : 'Lưu & Áp dụng'}
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Sync banner status bar if there is a message */}
       <AnimatePresence>
@@ -683,35 +727,41 @@ export default function App() {
                 {syncStatus === 'error' && <AlertCircle className="h-3.5 w-3.5 text-rose-500" />}
                 <span className="font-medium">{syncMessage}</span>
               </div>
-              {user && syncStatus !== 'syncing' && (
-                <button
-                  onClick={() => triggerDriveSync(accessToken!, user)}
-                  className="flex items-center gap-1 font-semibold text-teal-600 hover:text-teal-800 transition-colors"
-                >
-                  <RefreshCw className="h-3 w-3" />
-                  <span>Đồng bộ lại</span>
-                </button>
-              )}
+              <button
+                onClick={() => fetchDatabase()}
+                className="flex items-center gap-1 font-semibold text-teal-600 hover:text-teal-800 transition-colors"
+              >
+                <RefreshCw className="h-3 w-3" />
+                <span>Đồng bộ lại</span>
+              </button>
             </div>
           </motion.div>
         )}
       </AnimatePresence>
 
       <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8" id="main-content">
-        {/* Offline Warning Banner */}
-        {!user && (
-          <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4" id="offline-alert">
-            <div className="flex items-start gap-3">
-              <AlertCircle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
-              <div>
-                <h3 className="text-sm font-semibold text-amber-900">Chưa đăng nhập tài khoản Google</h3>
-                <p className="mt-1 text-xs text-amber-700 leading-relaxed">
-                  Bạn đang chạy ở chế độ <strong>Lưu trữ Cục bộ (Offline)</strong>. Điểm danh và thông tin sự kiện vẫn được lưu trong trình duyệt của bạn. Tuy nhiên, để tải ảnh minh chứng trực tiếp lên Google Drive cá nhân và tránh mất mát dữ liệu khi xóa cache, vui lòng nhấn nút <strong>Đăng nhập Google</strong> ở góc trên.
-                </p>
-              </div>
+        {/* Offline & System Notice Banner */}
+        <div className="mb-6 rounded-xl border border-teal-200 bg-teal-50/50 p-4" id="system-notice">
+          <div className="flex items-start gap-3">
+            <Database className="h-5 w-5 text-teal-600 shrink-0 mt-0.5" />
+            <div>
+              <h3 className="text-sm font-semibold text-teal-900">
+                Lưu trữ dữ liệu: {config.storageMode === 'drive' ? 'Đồng bộ Google Drive đám mây' : 'Lưu cục bộ trên Server'}
+              </h3>
+              <p className="mt-1 text-xs text-teal-700 leading-relaxed">
+                {config.storageMode === 'drive' ? (
+                  <>
+                    Hệ thống đang hoạt động ở chế độ <strong>Đồng bộ Google Drive (Chạy ngầm)</strong>. Toàn bộ thông tin điểm danh và hình ảnh minh chứng sẽ tự động lưu cục bộ trên server và đồng bộ lên thư mục Google Drive của bạn một cách an toàn và bảo mật.
+                  </>
+                ) : (
+                  <>
+                    Dữ liệu điểm danh và minh chứng của bạn đang được lưu trữ an toàn trong thư mục <code>{config.localStoragePath}</code> trên Server. Để đồng bộ tự động lên tài khoản Google Drive cá nhân của bạn mà không cần đăng nhập popup, vui lòng nhấn nút <strong>Cấu hình (Biểu tượng Bánh răng)</strong> ở góc trên bên phải.
+                  </>
+                )}
+              </p>
             </div>
           </div>
-        )}
+        </div>
 
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
           {/* ==================== LEFT COLUMN: ADD EVENT FORM ==================== */}
