@@ -162,8 +162,16 @@ const getStorageConfig = (): StorageConfig => {
 
 // Helper to exchange Google Service Account for Access Token using pure Node.js crypto
 const getGoogleAccessToken = async (config: StorageConfig): Promise<string> => {
-  const clientEmail = config.googleServiceAccountEmail;
+  let clientEmail = (config.googleServiceAccountEmail || '').trim();
   const privateKey = config.googleServiceAccountPrivateKey;
+
+  // Clean client email of any potential wrapping quotes
+  if (clientEmail.startsWith('"') && clientEmail.endsWith('"')) {
+    clientEmail = clientEmail.slice(1, -1).trim();
+  }
+  if (clientEmail.startsWith("'") && clientEmail.endsWith("'")) {
+    clientEmail = clientEmail.slice(1, -1).trim();
+  }
 
   if (!clientEmail || !privateKey) {
     throw new Error('Chưa cấu hình tài khoản Google Service Account (Client Email, Private Key). Vui lòng cấu hình trong mục cài đặt.');
@@ -171,35 +179,67 @@ const getGoogleAccessToken = async (config: StorageConfig): Promise<string> => {
 
   return new Promise((resolve, reject) => {
     try {
-      // Format private key correctly (handling various copy-paste anomalies)
-      let formattedPrivateKey = privateKey.trim();
+      let rawKey = privateKey.trim();
       
-      // Remove wrapping quotes if pasted with quotes
-      if (formattedPrivateKey.startsWith('"') && formattedPrivateKey.endsWith('"')) {
-        formattedPrivateKey = formattedPrivateKey.slice(1, -1);
-      }
-      if (formattedPrivateKey.startsWith("'") && formattedPrivateKey.endsWith("'")) {
-        formattedPrivateKey = formattedPrivateKey.slice(1, -1);
+      // If the private key was pasted inside a JSON wrapper, extract it
+      if (rawKey.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(rawKey);
+          if (parsed.private_key) {
+            rawKey = parsed.private_key.trim();
+          }
+        } catch (e) {}
       }
 
-      // Replace literal escaped \n with actual newlines, and standardize carriage returns
-      formattedPrivateKey = formattedPrivateKey.replace(/\\n/g, '\n').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+      // Standardize any literal escapes (like \n, \r, \t, etc.) into true carriage/newlines
+      let cleanKey = rawKey
+        .replace(/\\n/g, '\n')
+        .replace(/\\r/g, '\n')
+        .replace(/\\t/g, '')
+        .replace(/\\"/g, '"')
+        .replace(/\\'/g, "'")
+        .replace(/\\\\/g, '\\')
+        .replace(/\r\n/g, '\n')
+        .replace(/\r/g, '\n');
 
-      // Ensure standard PEM headers exist
-      if (!formattedPrivateKey.includes('-----BEGIN PRIVATE KEY-----')) {
-        const cleanKey = formattedPrivateKey
-          .replace('-----END PRIVATE KEY-----', '')
-          .replace(/[\s\r\n]/g, ''); // strip spaces and newlines to format cleanly
-        formattedPrivateKey = `-----BEGIN PRIVATE KEY-----\n${cleanKey}\n-----END PRIVATE KEY-----`;
-      } else {
-        // If it already has headers, make sure standard format is maintained without extra spaces
-        const bodyStart = formattedPrivateKey.indexOf('-----BEGIN PRIVATE KEY-----') + '-----BEGIN PRIVATE KEY-----'.length;
-        const bodyEnd = formattedPrivateKey.indexOf('-----END PRIVATE KEY-----');
-        if (bodyEnd > bodyStart) {
-          const body = formattedPrivateKey.substring(bodyStart, bodyEnd).replace(/\s/g, '');
-          formattedPrivateKey = `-----BEGIN PRIVATE KEY-----\n${body}\n-----END PRIVATE KEY-----`;
+      // Unquote if wrapped in literal quotes
+      if (cleanKey.startsWith('"') && cleanKey.endsWith('"')) {
+        cleanKey = cleanKey.slice(1, -1).trim();
+      }
+      if (cleanKey.startsWith("'") && cleanKey.endsWith("'")) {
+        cleanKey = cleanKey.slice(1, -1).trim();
+      }
+
+      // Robustly extract the base64 characters located BETWEEN standard BEGIN and END headers
+      let base64Body = '';
+      const beginMarker = '-----BEGIN';
+      const endMarker = '-----END';
+      
+      const beginIdx = cleanKey.indexOf(beginMarker);
+      const endIdx = cleanKey.indexOf(endMarker);
+      
+      if (beginIdx !== -1 && endIdx !== -1 && endIdx > beginIdx) {
+        // Skip the BEGIN line header
+        const beginLineEnd = cleanKey.indexOf('\n', beginIdx);
+        if (beginLineEnd !== -1 && beginLineEnd < endIdx) {
+          base64Body = cleanKey.substring(beginLineEnd, endIdx);
+        } else {
+          base64Body = cleanKey.substring(beginIdx + beginMarker.length, endIdx);
         }
+      } else {
+        // If no markers found, the entire string is the base64 content
+        base64Body = cleanKey;
       }
+
+      // Strip any invalid non-base64 characters from the extracted body
+      base64Body = base64Body.replace(/[^A-Za-z0-9+/=]/g, '');
+
+      // Chunk base64 into standard 64-character lines to build a perfect standard PEM structure
+      const chunks = [];
+      for (let i = 0; i < base64Body.length; i += 64) {
+        chunks.push(base64Body.substring(i, i + 64));
+      }
+      const formattedPrivateKey = `-----BEGIN PRIVATE KEY-----\n${chunks.join('\n')}\n-----END PRIVATE KEY-----`;
 
       const header = {
         alg: 'RS256',
@@ -212,7 +252,7 @@ const getGoogleAccessToken = async (config: StorageConfig): Promise<string> => {
         scope: 'https://www.googleapis.com/auth/drive',
         aud: 'https://oauth2.googleapis.com/token',
         exp: now + 3600,
-        iat: now
+        iat: now - 60 // backdate by 60s to defend against minor server NTP clock drift
       };
 
       const base64UrlEncode = (str: string) => {
@@ -275,7 +315,13 @@ const saveToGoogleDrive = async (
   content: Buffer | string
 ): Promise<string> => {
   const token = await getGoogleAccessToken(config);
-  const folderId = config.googleDriveFolderId;
+  let folderId = (config.googleDriveFolderId || '').trim();
+  if (folderId.startsWith('"') && folderId.endsWith('"')) {
+    folderId = folderId.slice(1, -1).trim();
+  }
+  if (folderId.startsWith("'") && folderId.endsWith("'")) {
+    folderId = folderId.slice(1, -1).trim();
+  }
 
   // Search if file already exists (within folder if specified)
   let searchQuery = `name = '${fileName}' and trashed = false`;
@@ -359,7 +405,13 @@ const saveToGoogleDrive = async (
 const loadFromGoogleDrive = async (config: StorageConfig, fileName: string): Promise<Buffer | null> => {
   try {
     const token = await getGoogleAccessToken(config);
-    const folderId = config.googleDriveFolderId;
+    let folderId = (config.googleDriveFolderId || '').trim();
+    if (folderId.startsWith('"') && folderId.endsWith('"')) {
+      folderId = folderId.slice(1, -1).trim();
+    }
+    if (folderId.startsWith("'") && folderId.endsWith("'")) {
+      folderId = folderId.slice(1, -1).trim();
+    }
 
     let searchQuery = `name = '${fileName}' and trashed = false`;
     if (folderId) {
@@ -461,6 +513,14 @@ app.get('/api/db', async (req, res) => {
     }
   }
 
+  // Bổ sung phòng thủ dữ liệu: Đảm bảo localDb luôn là đối tượng và có thuộc tính events dạng mảng
+  if (!localDb || typeof localDb !== 'object') {
+    localDb = { events: [] };
+  }
+  if (!Array.isArray(localDb.events)) {
+    localDb.events = [];
+  }
+
   const config = getStorageConfig();
   if (config.storageMode === 'drive' && config.googleServiceAccountEmail && config.googleServiceAccountPrivateKey) {
     try {
@@ -472,11 +532,19 @@ app.get('/api/db', async (req, res) => {
         if (driveDb && Array.isArray(driveDb.events)) {
           // Simple union merge based on id
           const mergedEventsMap = new Map();
-          localDb.events.forEach((e: any) => mergedEventsMap.set(e.id, e));
-          driveDb.events.forEach((e: any) => mergedEventsMap.set(e.id, e));
+          localDb.events.forEach((e: any) => {
+            if (e && e.id) mergedEventsMap.set(e.id, e);
+          });
+          driveDb.events.forEach((e: any) => {
+            if (e && e.id) mergedEventsMap.set(e.id, e);
+          });
           
           localDb = {
-            events: Array.from(mergedEventsMap.values()).sort((a: any, b: any) => b.date.localeCompare(a.date)),
+            events: Array.from(mergedEventsMap.values()).sort((a: any, b: any) => {
+              const dateA = a && a.date ? a.date : '';
+              const dateB = b && b.date ? b.date : '';
+              return dateB.localeCompare(dateA);
+            }),
             lastSyncedAt: new Date().toISOString()
           };
 
@@ -488,6 +556,14 @@ app.get('/api/db', async (req, res) => {
       console.error('Lỗi khi tải đồng bộ từ Drive:', err.message);
       // Fallback silently to local database
     }
+  }
+
+  // Đảm bảo kết quả trả về luôn có thuộc tính events hợp lệ trước khi gửi cho client
+  if (!localDb || typeof localDb !== 'object') {
+    localDb = { events: [] };
+  }
+  if (!Array.isArray(localDb.events)) {
+    localDb.events = [];
   }
 
   res.json(localDb);
